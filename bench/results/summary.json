@@ -8,58 +8,77 @@
     "driver": "32.0.101.9175",
     "engine": "llama.cpp 0.9.0 Vulkan"
   },
-  "measurements": [
-    {
-      "name": "source Q4_K_M, 14 CPU MoE layers",
-      "pack_gib": 15.63,
-      "pp512": 146.28,
-      "tg": 19.84,
-      "tg_tokens": 32,
-      "note": "baseline; CPU expert compute"
-    },
-    {
-      "name": "speed pack, all resident",
-      "pack_gib": 8.01,
+  "packs": {
+    "speed": {
+      "file": "gemma4-26b-a4b-arcspeed-lite.gguf",
+      "gib": 8.01,
+      "gate_up": "Q2_K",
+      "down": "Q2_0",
+      "embedding": "Q4_K",
+      "ppl": 39.55,
       "pp512": 1859.43,
-      "tg": 93.83,
-      "tg_tokens": 64,
-      "note": "Q2_K gate/up + Q2_0 down + Q4_K embedding"
+      "tg128": 93.83,
+      "mtp_nmax2": {
+        "decode": 104.65,
+        "draft_n": 150,
+        "draft_n_accepted": 83,
+        "accept": 0.553
+      },
+      "mtp_nmax4": {
+        "decode": 89.69,
+        "draft_n": 263,
+        "draft_n_accepted": 93,
+        "accept": 0.354
+      }
     },
-    {
-      "name": "speed pack + MTP",
-      "pack_gib": 8.01,
-      "pp512": null,
-      "tg": 127.61,
-      "tg_tokens": 160,
-      "draft_n": 183,
-      "draft_n_accepted": 113,
-      "draft_accept": 0.617,
-      "note": "llama-server, 4K ctx, n_max=4, greedy"
+    "tight": {
+      "file": "gemma4-26b-a4b-arcmix5.gguf",
+      "gib": 8.34,
+      "gate_up": "Q2_K",
+      "down": "Q4_0 on layers 0,5,11,23,29; Q2_0 on 25 layers",
+      "embedding": "Q4_K",
+      "ppl": 37.82,
+      "pp512": 1848.19,
+      "tg128": 93.87,
+      "mtp_nmax2": {
+        "decode": 105.78,
+        "draft_n": 146,
+        "draft_n_accepted": 85,
+        "accept": 0.582
+      },
+      "note": "may spill when the desktop/dashboard uses GPU"
     },
-    {
-      "name": "q3lite (partial spill)",
-      "pack_gib": 9.45,
-      "pp512": 254.0,
-      "tg": 23.60,
-      "tg_tokens": 128,
-      "note": "Q3_K gate/up + Q2_0 down"
-    },
-    {
-      "name": "balanced (spill)",
-      "pack_gib": 10.0,
+    "quality": {
+      "file": "gemma4-26b-a4b-arcbalanced.gguf",
+      "gib": 10.0,
+      "gate_up": "Q2_K",
+      "down": "Q4_0 all 30 layers",
+      "embedding": "Q4_K",
+      "ppl": 19.46,
       "pp512": 269.67,
-      "tg": 13.87,
-      "tg_tokens": 128,
-      "note": "Q2_K gate/up + Q4_0 down; does not fit"
+      "tg128": 13.87,
+      "note": "spills on 12 GB B580"
     },
-    {
-      "name": "Q3_K_M (spill)",
-      "pack_gib": 12.36,
-      "pp512": 108.68,
-      "tg": 8.54,
-      "tg_tokens": 32,
-      "note": "driver spill"
+    "mix10": {
+      "file": "gemma4-26b-a4b-arcmix10.gguf",
+      "gib": 8.67,
+      "gate_up": "Q2_K",
+      "down": "Q4_0 10 layers; Q2_0 20 layers",
+      "embedding": "Q4_K",
+      "ppl": 29.85,
+      "pp512": 631.37,
+      "tg128": 23.77,
+      "note": "spills"
     }
-  ],
+  },
+  "baseline": {
+    "file": "Gemma4-26B-A4B-...-Q4_K_M.gguf",
+    "gib": 15.63,
+    "ncmoe": 14,
+    "pp512": 146.28,
+    "tg32": 19.84,
+    "ppl_ncmoe14": 20.98
+  },
+  "quality_protocol": "docs/ppl.txt, ctx 1024, 2 chunks, q8_0 KV",
   "protocol": "docs/BENCHMARK_PROTOCOL.md"
 }

@@ -42,6 +42,8 @@ def _type_bpw(name: str) -> float:
 
 def estimate_size_gib(profile: str, token_bpw: float | None = None) -> float:
     p = PROFILES[profile]
+    if p.get("expect_gib"):
+        return float(p["expect_gib"])
     if not p["tensor_types"]:
         return 15.6
     types = dict(p["tensor_types"])

@@ -72,15 +72,23 @@ All numbers are `llama-bench`, Vulkan, `-ngl 99 -fa 1 -ub 256`,
 | Q2_K/Q4_0, Q6_K emb | 10.18 GiB | 265.51 | 13.79 | driver spill (~2 GiB shared) |
 | Q2_K/Q4_0, Q4_K emb | 10.00 GiB | 269.67 | 13.87 | driver spill |
 | Q3_K/Q2_0, Q4_K emb | 9.45 GiB | 254.00 | 23.60 | partial spill |
-| **Q2_K/Q2_0, Q4_K emb** | **8.01 GiB** | **1,859.43** | **93.83** | **all resident** |
+| Q2_K/Q4_0 8 layers, Q2_0 22 | 8.54 GiB | 755.81 | 24.64 | spills |
+| tight: Q2_K + Q4_0 5 layers + Q2_0 25 | 8.34 GiB | 1,848.19 | 93.87 | resident only with a lean desktop |
+| **speed: Q2_K/Q2_0, Q4_K emb** | **8.01 GiB** | **1,859.43** | **93.83** | **all resident** |
 
 A GPU memory sample of the 10.18 GiB pack showed **9,830 MiB dedicated +
 2,017 MiB shared**.  The Vulkan allocator had crossed the dedicated budget.
 Reducing the pack to 8.01 GiB removed the shared spill and multiplied decode by
-**6.8x**.  Prefill improved by **12.7x**.
+**4.7x**.  Prefill improved by **12.7x**.
 
-The practical budget on this machine is `free_mib - 1.5 GiB`; weights, KV and
-scratch must fit below it.  `arc plan` enforces exactly that.
+The practical budget on this machine is `free_mib - 2.5 GiB`; weights, KV,
+scratch and the MTP drafter must fit below it.  `arc plan` enforces exactly that.
+The 2.5 GiB is calibrated with the dashboard/desktop active: 8.01 GiB stays
+resident, 8.34 GiB is conditional, 8.54 GiB spills.
+
+Quality on `docs/ppl.txt` (1,024 ctx, 2 chunks): source 20.98, all-Q4_0-down
+quality pack 19.46, 10-layer mix 29.85, tight (5-layer mix) 37.82, speed 39.55.
+The speed pack is fast but not Q4 quality.
 
 ## 4. What we took from basalt
 
@@ -124,8 +132,9 @@ Concrete lessons:
 2. **Do not over-allocate on Arc.**  The Intel page is explicit: "Do not ask for
    more VRAM than the card has. On the `xe` driver an allocation past VRAM can
    push buffers into RAM until the machine runs out of memory and stalls. Leave
-   about 1.5 GB free."  Our 1.5 GiB reserve and hard refusal come directly from
-   this.
+   about 1.5 GB free."  Our 2.5 GiB reserve (measured desktop + driver +
+   shader overhead with the dashboard open) and hard refusal come directly
+   from this.
 3. **The Arc port is SYCL, not CUDA.**  Strata's Battlemage path uses ESIMD and
    the s8 DPAS 8x16x32 combination; its fused int8 expert kernel decodes
    quantized weights directly into the DPAS B operand.  That is the design we
@@ -161,12 +170,13 @@ the model path are silently ignored).  Profiles:
 
 | Profile | gate/up | down | embedding | ~size | notes |
 | --- | --- | --- | --- | ---: | --- |
-| `speed` | Q2_K | Q2_0 | Q4_K | 8.0 GiB | fastest, lowest quality |
-| `iq2` | IQ2_XXS | Q4_0 | Q4_K | 8.7 GiB | needs imatrix; best down quality per byte |
-| `iq3` | IQ3_XXS | Q2_0 | Q4_K | 8.7 GiB | needs imatrix; better gate/up |
-| `q3` | Q3_K | Q2_0 | Q4_K | 9.4 GiB | near the cliff |
-| `balanced` | Q2_K | Q4_0 | Q4_K | 10.0 GiB | does **not** fit; kept as a warning |
-| `reference` | source | source | source | 15.6 GiB | baseline only |
+| `speed` | Q2_K | Q2_0 | Q4_K | 8.01 GiB | default; 93.8 / 104.7 MTP |
+| `tight` | Q2_K | Q4_0 on 5 layers, Q2_0 on 25 | Q4_K | 8.34 GiB | PPL 37.8; may spill |
+| `iq2` | IQ2_XXS | Q4_0 | Q4_K | 9.0 GiB | resident but slow IQ kernel |
+| `iq3` | IQ3_XXS | Q2_0 | Q4_K | 8.9 GiB | needs imatrix; slow IQ kernel |
+| `q3` | Q3_K | Q2_0 | Q4_K | 9.45 GiB | near the cliff; spills |
+| `balanced` | Q2_K | Q4_0 | Q4_K | 10.0 GiB | PPL 19.5 but spills; quality reference |
+| `reference` | source | source | source | 15.63 GiB | baseline only |
 
 ### Planner
 
@@ -207,13 +217,15 @@ The drafter is loaded as a separate 252 MB model with
 the chain in one batch.  Measured on the speed pack:
 
 ```
-draft_n          183
-draft_n_accepted 113    (61.7%)
-predicted        127.6 tok/s   (vs 93.8 without drafting)
+draft_n          150     (2-draft window)
+draft_n_accepted  83    (55.3%)
+predicted        104.7 tok/s   (vs 93.8 without drafting)
 ```
 
-The acceptance is lower than basalt's 0.86 prior, so a fixed 4 is not optimal.
-The dashboard shows per-position rates; the next step is the adaptive window.
+A 4-draft window accepted 93/263 (35.4%) and reached only 89.7 tok/s on the same
+prompt.  The acceptance is lower than basalt's 0.86 prior, so a fixed 4 is not
+optimal.  The dashboard shows per-position rates; the next step is the adaptive
+window.
 
 ### Dashboard
 
@@ -242,7 +254,7 @@ Because the measured bottleneck is not a missing kernel yet.
 
 - The 16.8 GB pack spends most of its time in PCIe/shared-memory reads.  No
   shader fixes that; placement does.
-- Once resident, the 8.0 GiB pack already reaches 1,859 tok/s prefill and
+- Once resident, the 8.01 GiB pack already reaches 1,859 tok/s prefill and
   93.8 tok/s decode with the stock Vulkan kernels.
 - The next measured inefficiency is the per-expert MoE dispatch and the MTP
   window.  Those are targeted, testable changes.

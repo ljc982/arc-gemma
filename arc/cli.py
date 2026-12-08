@@ -240,8 +240,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--engine-dir", help="llama.cpp checkout or build dir")
         if models:
             p.add_argument("--models-dir", help="directory containing the GGUF packs")
-        p.add_argument("--ctx", type=int, default=8192)
-        p.add_argument("--ubatch", type=int, default=512)
+        p.add_argument("--ctx", type=int, default=4096)
+        p.add_argument("--ubatch", type=int, default=256)
         p.add_argument("--kv", default="q8_0", choices=["q8_0", "q4_0", "f16"])
         p.add_argument("--threads", type=int, default=6)
 
@@ -257,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--engine-port", type=int, default=8099)
-    p.add_argument("--n-max", type=int, default=4)
+    p.add_argument("--n-max", type=int, default=2)
     p.add_argument("--parallel", type=int, default=1)
     p.add_argument("--attach", help="attach to an existing llama-server instead of launching")
     p.add_argument("--open", action="store_true", help="open the dashboard in the browser")

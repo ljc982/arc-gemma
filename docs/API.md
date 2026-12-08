@@ -87,14 +87,14 @@ Example:
 ```json
 {
   "online": true,
-  "decode_tps": 127.6,
-  "prefill_tps": 1859.4,
-  "draft_n": 183,
-  "draft_accepted": 113,
-  "draft_accept": 0.617,
-  "mean_accepted_len": 2.83,
-  "per_pos": [0.78, 0.66, 0.57, 0.49],
-  "vram": {"dedicated_mib": 8210, "shared_mib": 0, "budget_mib": 9885},
+  "decode_tps": 105.8,
+  "prefill_tps": 1848.2,
+  "draft_n": 146,
+  "draft_accepted": 85,
+  "draft_accept": 0.582,
+  "mean_accepted_len": 1.58,
+  "per_pos": [0.70, 0.40, 0.0, 0.0],
+  "vram": {"dedicated_mib": 8650, "shared_mib": 0, "budget_mib": 9501},
   "slots": [{"id": 0, "is_processing": true, "n_ctx": 8192}],
   "history": [{"t": 1796723000, "decode_tps": 126.2}]
 }

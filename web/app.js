@@ -205,9 +205,10 @@ function applyStats(s) {
   // vram
   const plan = state.status?.engine?.plan || {};
   const budget = s.vram?.budget_mib || plan.budget_mib || 10240;
-  const used = s.vram?.dedicated_mib || 0;
+  const used = s.vram?.engine_mib || s.vram?.dedicated_mib || 0;
   const shared = s.vram?.shared_mib || 0;
   $("vram-used").textContent = int(used);
+  $("vram-adapter").textContent = s.vram?.adapter_dedicated_mib ? `${int(s.vram.adapter_dedicated_mib)} MiB` : "—";
   $("vram-fill").style.width = `${Math.min(100, (used / budget) * 100)}%`;
   $("vram-shared").style.width = `${Math.min(100, (shared / budget) * 100)}%`;
 

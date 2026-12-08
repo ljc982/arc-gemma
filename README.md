@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Gemma 4 26B-A4B, fully resident on an Intel Arc B580.</b><br>
-  94 tok/s decode · 1,859 tok/s prefill · 127 tok/s with MTP.
+  94 tok/s decode · 1,859 tok/s prefill · 105 tok/s with 2-draft MTP.
 </p>
 
 <p align="center">
@@ -29,8 +29,8 @@ drafter** to verify several tokens per target forward.
 
 ```text
 stock llama.cpp, 16.8 GB Q4_K_M, 14 MoE layers on CPU   19.8 tok/s
-arc-gemma speed pack,  8.0 GiB, 100% dedicated VRAM     93.8 tok/s   (4.7x)
-arc-gemma speed pack + MTP drafter                     127.6 tok/s   (6.4x)
+arc-gemma speed pack,  8.01 GiB, 100% dedicated VRAM    93.8 tok/s   (4.7x)
+arc-gemma speed pack + 2-draft MTP                     104.7 tok/s   (5.3x)
 ```
 
 > Model weights are **not** part of this repository.  `*.gguf`, `models/`,
@@ -66,10 +66,29 @@ The measured residency cliff on this B580:
 | Q2_K gate/up + Q4_0 down (Q6_K emb) | 10.18 GiB | 266 t/s | 13.8 t/s | spills |
 | Q2_K gate/up + Q4_0 down (Q4_K emb) | 10.00 GiB | 270 t/s | 13.9 t/s | spills |
 | Q3_K gate/up + Q2_0 down | 9.45 GiB | 254 t/s | 23.6 t/s | partially spills |
+| Q2_K gate/up + Q4_0 down (8 of 30 layers) | 8.54 GiB | 756 t/s | 24.6 t/s | spills |
+| tight: Q2_K + Q4_0 down (5 layers) + Q2_0 (25) | 8.34 GiB | 1,848 t/s | 93.9 t/s | resident only with a lean desktop |
 | **speed: Q2_K gate/up + Q2_0 down** | **8.01 GiB** | **1,859 t/s** | **93.8 t/s** | **all resident** |
+| speed + 2-draft MTP | 8.01 GiB | — | 104.7 t/s | 55.3% draft accept |
 
-The lesson is blunt: on this card, **the last 1.4 GiB of weights costs 80% of
-decode throughput**.  arc-gemma plans for that before it starts.
+The lesson is blunt: on this card, **the last 0.3 GiB of weights can cost 75% of
+decode throughput**.  arc-gemma plans for that before it starts.  The 8.01 GiB
+speed pack is the robust default with the dashboard running; the 8.34 GiB
+`tight` pack gains ~2 PPL but may spill when the desktop UI uses GPU.
+
+Quality is the other axis.  Perplexity on [`docs/ppl.txt`](docs/ppl.txt)
+(1,024 ctx, 2 chunks):
+
+| Pack | PPL | Relative to source |
+| --- | ---: | ---: |
+| source Q4_K_M (14 CPU MoE layers) | 20.98 | 1.00x |
+| quality: Q2_K gate/up + Q4_0 down, all 30 layers (10.0 GiB) | 19.46 | 0.93x |
+| tight: Q4_0 down on 5 layers + Q2_0 on 25 (8.34 GiB) | 37.82 | 1.80x |
+| **speed: Q2_0 down on all 30 layers (8.01 GiB)** | **39.55** | **1.89x** |
+
+The speed pack is a 2.7 bpw expert pack.  It is coherent for chat and fast, but
+it is **not** Q4_K_M quality.  The `quality` pack matches the source PPL but is
+0.7 GiB over the resident budget and decodes at 13.9 t/s on this card.
 
 ## What is in the box
 
@@ -103,14 +122,15 @@ python -m arc doctor --engine-dir "D:\path\to\llama.cpp" --models-dir "D:\path\t
 python -m arc pack `
   --source "D:\download\Gemma4-26B-A4B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf" `
   --profile speed `
+  --out "D:\path\to\models\gemma4-26b-a4b-arcspeed-lite.gguf" `
   --engine-dir "D:\path\to\llama.cpp"
 
 # 3. Serve it with the MTP drafter and the dashboard.
 python -m arc serve `
-  --model "D:\path\to\models\gemma4-26b-a4b-arcspeed.gguf" `
-  --mtp "D:\Program Files\Opencode\models\mtp-gemma-4-26B-A4B-it.gguf" `
+  --model "D:\path\to\models\gemma4-26b-a4b-arcspeed-lite.gguf" `
+  --mtp "D:\path\to\models\mtp-gemma-4-26B-A4B-it.gguf" `
   --engine-dir "D:\path\to\llama.cpp" `
-  --ctx 8192 --port 8080 --open
+  --ctx 4096 --ubatch 256 --n-max 2 --port 8080 --open
 ```
 
 The dashboard and API share `http://127.0.0.1:8080`.  The engine listens on
@@ -140,19 +160,22 @@ Q4_K, and repacks only the routed experts:
 | Tensor | Type | Why |
 | --- | --- | --- |
 | `ffn_gate_up_exps` (K=2816) | Q2_K | 128 experts, 8 used; most of the bytes |
-| `ffn_down_exps` (K=704) | Q2_0 | K=704 rules out K-quants (256-element blocks) |
+| `ffn_down_exps` (K=704) | Q2_0 (Q4_0 on 5 layers in `tight`) | K=704 rules out K-quants (256-element blocks) |
 | `token_embd` / head | Q4_K | tied output head, high leverage |
-| attention / shared FFN | Q4_K | kept at the source precision |
+| attention / shared FFN | Q4_K | kept at the source precision; Q3_K here raised PPL to 42+ |
 
-`balanced`, `q3`, `iq3` and `iq2` profiles trade size against quality.  IQ
-profiles use `--imatrix`; the repository includes the calibration builder.
+`quality` (10.0 GiB), `balanced`, `q3`, `iq3` and `iq2` profiles trade size
+against quality.  IQ profiles require `--imatrix`; the repository includes the
+calibration builder.  IQ2_XXS is fully resident at 9.0 GiB, but its Vulkan
+dequant path is ~4x slower (24 t/s), so it is not the default.
 
 ### 2. Plan: never spill silently
 
 `arc/plan.py` reads the GGUF metadata, computes the hybrid KV size (25
 sliding-window layers of 1,024 plus 5 full-attention layers), estimates the
 Vulkan scratch, and compares the total with the **free dedicated** budget minus
-a 1.5 GiB reserve.  If it does not fit, `arc serve` refuses to start.  This one
+a 2.5 GiB reserve (desktop + driver + shaders; measured with the dashboard
+open).  If it does not fit, `arc serve` refuses to start.  This one
 check is the difference between 94 t/s and 14 t/s.
 
 ### 3. Decode: MTP verifies the window
@@ -160,9 +183,11 @@ check is the difference between 94 t/s and 14 t/s.
 The model ships a 4-head MTP drafter (`gemma4-assistant`, 252 MB).  The draft
 context shares the target KV through `ctx_other`; each draft step is one small
 forward.  The target then verifies the whole chain in a single batched forward
-and accepts the longest matching prefix.  On the speed pack the server reports
-**113 accepted / 183 drafted (61.7%)**, a mean accepted length of ~2.8 tokens
-per verify, and 127.6 tok/s end-to-end.
+and accepts the longest matching prefix.  On the speed pack a 2-draft window
+accepts **83 / 150 drafted tokens (55.3%)** and reaches 104.7 tok/s.  A 4-draft
+window measured 89.7 tok/s on the same prompt (acceptance falls to ~35%), which
+is why arc-gemma defaults to 2 drafts; the dashboard exposes per-position
+acceptance so the window can be tuned per workload.
 
 ### 4. See it: the X-ray dashboard
 
@@ -261,6 +286,8 @@ under their own licenses.  llama.cpp, basalt and Strata are credited in
 arc-gemma 是专门为 **Gemma 4 26B-A4B + Intel Arc B580 (12GB)** 设计的推理程序。
 原版 Q4_K_M 有 16.8GB，llama.cpp 在 B580 上会静默把权重溢出到共享内存，decode
 只有 19.8 tok/s。本项目通过“针对该模型重新打包权重 + 启动前显存预算校验 + MTP
-投机解码 + 可视化监控”把 decode 提升到 **127.6 tok/s**（MTP），prefill 提升到
-**1,859 tok/s**。仓库不包含模型文件（`*.gguf` 已忽略），需自行提供源模型与
-MTP drafter。
+投机解码 + 可视化监控”把 decode 提升到 **104.7 tok/s**（2-draft MTP），prefill
+提升到 **1,859 tok/s**。速度包为 8.01 GiB（PPL 39.5）；8.34 GiB 的 tight 包
+PPL 37.8，但在桌面占用 GPU 时可能溢出。质量包 10.0 GiB 可达到源模型 PPL 19.5，
+但会溢出 12GB 显存、decode 降到 13.9 tok/s。仓库不包含模型文件（`*.gguf` 已
+忽略），需自行提供源模型与 MTP drafter。

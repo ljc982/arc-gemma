@@ -13,7 +13,7 @@ residency sweep in [`BENCHMARK_PROTOCOL.md`](BENCHMARK_PROTOCOL.md).
 
 ## `arc serve` refuses to start: "pack does not fit dedicated VRAM"
 
-That is the spill guard.  It means `weights + KV + scratch > free - 1.5 GiB`.
+That is the spill guard.  It means `weights + KV + scratch + MTP > free - 2.5 GiB`.
 Options:
 
 1. Build a smaller pack (`speed`, `iq2`, `iq3`).

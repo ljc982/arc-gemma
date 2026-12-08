@@ -27,7 +27,7 @@ class EngineConfig:
     ctx: int = 8192
     ubatch: int = 512
     kv_type: str = "q8_0"
-    n_max: int = 4
+    n_max: int = 2
     parallel: int = 1
     threads: int = 6
     engine_dir: Path | None = None

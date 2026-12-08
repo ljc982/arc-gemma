@@ -38,7 +38,7 @@ class ArcServer:
     def serve(self) -> None:
         self.stats.start()
         handler = _make_handler(self)
-        httpd = ThreadingHTTPServer((self.dashboard_host, self.dashboard_port), handler)
+        httpd = _QuietServer((self.dashboard_host, self.dashboard_port), handler)
         httpd.daemon_threads = True
         url = f"http://{self.dashboard_host}:{self.dashboard_port}/"
         print(f"arc-gemma dashboard: {url}")
@@ -379,6 +379,16 @@ def _make_handler(app: ArcServer):
             return self._send_json(out)
 
     return Handler
+
+
+class _QuietServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        import sys
+        if isinstance(sys.exc_info()[1], (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def _timing_record(t: dict[str, Any]) -> dict[str, Any]:

@@ -59,7 +59,7 @@
           <div class="kpi-top"><span>DRAFT ACCEPT</span><span class="tiny" id="draft-ratio">0 / 0</span></div>
           <div class="kpi-value"><strong id="accept">0</strong><em>%</em></div>
           <div class="meter"><i id="accept-meter"></i></div>
-          <div class="kpi-foot"><span class="dot lime"></span><span>MTP drafter · 4 heads</span></div>
+          <div class="kpi-foot"><span class="dot lime"></span><span>MTP drafter · 2 drafts</span></div>
         </article>
         <article class="kpi">
           <div class="kpi-top"><span>ACCEPT LENGTH</span><span class="tiny">per verify</span></div>
@@ -84,10 +84,11 @@
             <div><h2>VRAM residency</h2><p>dedicated budget vs pack</p></div>
             <span class="badge" id="verdict-badge">—</span>
           </header>
-          <div class="vram-big"><strong id="vram-used">0</strong><span>MiB dedicated</span></div>
+          <div class="vram-big"><strong id="vram-used">0</strong><span>MiB engine</span></div>
           <div class="vram-bar"><i id="vram-fill"></i><b id="vram-shared"></b></div>
           <div class="vram-legend"><span><i class="sw green"></i>weights + KV</span><span><i class="sw grey"></i>headroom</span><span><i class="sw red"></i>shared spill</span></div>
           <div class="stat-rows">
+            <div><span>Adapter total</span><b id="vram-adapter">—</b></div>
             <div><span>Model</span><b id="vram-model">—</b></div>
             <div><span>KV cache</span><b id="vram-kv">—</b></div>
             <div><span>Scratch</span><b id="vram-scratch">—</b></div>

@@ -22,30 +22,45 @@ from .gguf import GGUFInfo, estimate_kv_bytes, read_gguf
 
 MIB = 1024 * 1024
 GIB = 1024 * 1024 * 1024
-RESERVE_MIB = 1536  # driver + desktop + command buffers, per Strata's Arc advice
+# Driver + desktop + shader/compute buffers.  Measured on the B580 with the
+# desktop UI active: 8.01 GiB stays resident; 8.34 GiB spills.  A 2.5 GiB
+# reserve is what makes the planner conservative enough for the dashboard.
+RESERVE_MIB = 2560
 
 PROFILES: dict[str, dict[str, Any]] = {
     "speed": {
-        "label": "Speed · 8.0 GiB",
-        "description": "Q2_K expert gate/up + Q2_0 expert down + Q4_K embedding. Fits with ~3 GiB headroom; lowest quality.",
+        "label": "Speed · 8.01 GiB",
+        "description": "Q2_K expert gate/up + Q2_0 expert down + Q4_K embedding. The recommended resident pack: 93.8 tok/s, 104.7 with 2-draft MTP, and it stays resident with the desktop UI active.",
         "tensor_types": [
             ("ffn_gate_up_exps", "q2_K"),
             ("ffn_down_exps", "q2_0"),
         ],
         "token_embedding_type": "q4_K",
-        "expect_gib": 8.0,
+        "expect_gib": 8.01,
+        "quality": 1,
+    },
+    "tight": {
+        "label": "Tight · 8.34 GiB",
+        "description": "Q2_K expert gate/up + Q4_0 down on layers 0,5,11,23,29 + Q2_0 elsewhere. PPL 37.8, 93.9 tok/s, but may spill when the desktop UI uses GPU; use with a lean desktop.",
+        "tensor_types": [
+            (r"blk\.(0|5|11|23|29)\.ffn_down_exps", "q4_0"),
+            ("ffn_gate_up_exps", "q2_K"),
+            ("ffn_down_exps", "q2_0"),
+        ],
+        "token_embedding_type": "q4_K",
+        "expect_gib": 8.34,
         "quality": 2,
     },
     "balanced": {
-        "label": "Balanced · 9.5 GiB",
-        "description": "Q2_K expert gate/up + Q4_0 expert down + Q4_K embedding. Near the resident limit; best down-projection quality that still fits.",
+        "label": "Quality · 10.0 GiB (spills)",
+        "description": "Q2_K expert gate/up + Q4_0 expert down on every layer + Q4_K embedding. PPL 19.5, essentially source quality, but 0.7 GiB over the B580 resident budget; decode falls to ~14 t/s.",
         "tensor_types": [
             ("ffn_gate_up_exps", "q2_K"),
             ("ffn_down_exps", "q4_0"),
         ],
         "token_embedding_type": "q4_K",
-        "expect_gib": 9.5,
-        "quality": 3,
+        "expect_gib": 10.0,
+        "quality": 5,
     },
     "q3": {
         "label": "Q3 experts · 9.45 GiB",
@@ -56,7 +71,7 @@ PROFILES: dict[str, dict[str, Any]] = {
         ],
         "token_embedding_type": "q4_K",
         "expect_gib": 9.45,
-        "quality": 3,
+        "quality": 2,
     },
     "iq2": {
         "label": "IQ2 experts · 8.7 GiB",
@@ -66,7 +81,7 @@ PROFILES: dict[str, dict[str, Any]] = {
             ("ffn_down_exps", "q4_0"),
         ],
         "token_embedding_type": "q4_K",
-        "expect_gib": 8.74,
+        "expect_gib": 9.0,
         "quality": 3,
     },
     "iq3": {
@@ -77,7 +92,7 @@ PROFILES: dict[str, dict[str, Any]] = {
             ("ffn_down_exps", "q2_0"),
         ],
         "token_embedding_type": "q4_K",
-        "expect_gib": 8.74,
+        "expect_gib": 8.9,
         "quality": 3,
     },
     "reference": {
@@ -89,6 +104,10 @@ PROFILES: dict[str, dict[str, Any]] = {
         "quality": 5,
     },
 }
+
+
+# User-facing alias: the README calls the source-quality profile "quality".
+PROFILES["quality"] = PROFILES["balanced"]
 
 
 @dataclass
@@ -230,11 +249,14 @@ def find_models(base: str | Path | None = None) -> dict[str, Path | None]:
         if p not in seen:
             seen.add(p)
             uniq.append(p)
-    mtp = next((p for p in uniq if "mtp" in p.name.lower() and "gemma" in p.name.lower()), None)
-    packs = [p for p in uniq if p != mtp and "gemma" in p.name.lower()]
+    mtp_files = [p for p in uniq if "mtp" in p.name.lower() and "gemma" in p.name.lower()]
+    # Prefer the original drafter over our optional Q2/Q4 shadow copies.
+    mtp = next((p for p in mtp_files if "q2" not in p.stem.lower() and "q4" not in p.stem.lower()),
+               mtp_files[0] if mtp_files else None)
+    packs = [p for p in uniq if p not in mtp_files and "gemma" in p.name.lower()]
     # Prefer a pack that is designed to be fully resident.  `balanced` is kept
     # as a warning profile, not as the default.
-    for needle in ("arciq3", "arciq2", "arcspeed-lite", "arcspeed"):
+    for needle in ("arcspeed-lite", "arcmix5", "arciq2mix", "arciq2", "arcspeed"):
         hit = next((p for p in packs if needle in p.name.lower()), None)
         if hit:
             preferred = hit
@@ -307,7 +329,7 @@ def make_plan(model_path: str | Path, gpu: Gpu, ctx: int = 8192,
     }
 
 
-def plan_flags(plan: dict[str, Any], mtp: str | Path | None, n_max: int = 4,
+def plan_flags(plan: dict[str, Any], mtp: str | Path | None, n_max: int = 2,
                parallel: int = 1) -> list[str]:
     flags = [
         "--host", "127.0.0.1",

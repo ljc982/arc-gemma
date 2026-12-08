@@ -14,10 +14,10 @@
     "experts_used": 8
   },
   "serve": {
-    "ctx": 8192,
-    "ubatch": 512,
+    "ctx": 4096,
+    "ubatch": 256,
     "kv": "q8_0",
-    "n_max": 4,
+    "n_max": 2,
     "threads": 6,
     "parallel": 1,
     "dashboard_port": 8080,
@@ -28,20 +28,26 @@
       "gate_up": "q2_K",
       "down": "q2_0",
       "embedding": "q4_K",
-      "expect_gib": 8.0
+      "expect_gib": 8.01
+    },
+    "tight": {
+      "gate_up": "q2_K",
+      "down": "q4_0 on layers 0,5,11,23,29; q2_0 elsewhere",
+      "embedding": "q4_K",
+      "expect_gib": 8.34
     },
     "iq2": {
       "gate_up": "iq2_xxs",
       "down": "q4_0",
       "embedding": "q4_K",
-      "expect_gib": 8.7,
+      "expect_gib": 9.0,
       "requires_imatrix": true
     },
     "iq3": {
       "gate_up": "iq3_xxs",
       "down": "q2_0",
       "embedding": "q4_K",
-      "expect_gib": 8.7,
+      "expect_gib": 8.9,
       "requires_imatrix": true
     }
   }

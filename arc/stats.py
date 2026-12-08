@@ -116,6 +116,10 @@ class StatsCollector:
         self.requests: deque[dict[str, Any]] = deque(maxlen=120)
         self.started = time.time()
         self._stop = threading.Event()
+        self._prev: dict[str, float] | None = None
+        self._prev_slots: dict[str, float] | None = None
+        self._live_decode = 0.0
+        self._live_prefill = 0.0
 
     def start(self) -> None:
         self.gpu.start()
@@ -150,24 +154,70 @@ class StatsCollector:
             key = f'llamacpp:spec_decode_num_accepted_tokens_per_pos_total{{position="{i}"}}'
             if key in metrics:
                 per_pos.append(round(metrics[key] / steps, 3) if steps else 0.0)
+        now = time.time()
+        total_pred = g("tokens_predicted_total")
+        total_prompt = g("prompt_tokens_total")
+        busy = any(s.get("is_processing") for s in slots) if isinstance(slots, list) else False
+
         slot_list = []
+        slot_decoded = 0
+        slot_prompt = 0
         if isinstance(slots, list):
             for s in slots:
+                nt = (s.get("next_token") or [{}])[0] if s.get("next_token") else {}
+                decoded = int(nt.get("n_decoded") or 0)
+                processed = int(s.get("n_prompt_tokens_processed") or 0)
+                slot_decoded += decoded
+                slot_prompt += processed
                 slot_list.append({
                     "id": s.get("id"),
                     "n_ctx": s.get("n_ctx"),
                     "is_processing": s.get("is_processing"),
                     "n_prompt_tokens": s.get("n_prompt_tokens"),
+                    "n_prompt_tokens_processed": processed,
                     "n_prompt_tokens_cache": s.get("n_prompt_tokens_cache"),
-                    "n_decoded": (s.get("next_token") or [{}])[0].get("n_decoded") if s.get("next_token") else None,
-                    "n_remain": (s.get("next_token") or [{}])[0].get("n_remain") if s.get("next_token") else None,
+                    "n_decoded": decoded,
+                    "n_remain": nt.get("n_remain"),
                     "speculative": s.get("speculative"),
                 })
+
+        live_d = 0.0
+        live_p = 0.0
+        if self._prev_slots and busy:
+            dt = max(1e-3, now - self._prev_slots["t"])
+            d_dec = slot_decoded - self._prev_slots["decoded"]
+            d_pro = slot_prompt - self._prev_slots["prompt"]
+            if d_dec > 0:
+                live_d = d_dec / dt
+            if d_pro > 0:
+                live_p = d_pro / dt
+        self._prev_slots = {"t": now, "decoded": slot_decoded, "prompt": slot_prompt}
+        self._prev = {"t": now, "pred": total_pred, "prompt": total_prompt}
+        # Slot progress is live; the Prometheus counters are flushed at the end
+        # of a request.  Prefer slot deltas, then fall back to counter deltas.
+        if live_d > 0:
+            self._live_decode = live_d
+        elif busy:
+            self._live_decode *= 0.55
+        else:
+            self._live_decode = 0.0
+        if live_p > 0:
+            self._live_prefill = live_p
+        elif busy:
+            self._live_prefill *= 0.55
+        else:
+            self._live_prefill = 0.0
+        decode_tps = self._live_decode if busy else g("predicted_tokens_seconds")
+        prefill_tps = self._live_prefill if busy else g("prompt_tokens_seconds")
+        engine_mib = round(
+            float(self.plan.get("model_mib", 0)) + float(self.plan.get("kv_mib", 0)) +
+            float(self.plan.get("scratch_mib", 0)) + float(self.plan.get("mtp_mib", 0)), 0
+        )
         sample = {
             "online": True,
-            "t": time.time(),
-            "decode_tps": round(g("predicted_tokens_seconds"), 2),
-            "prefill_tps": round(g("prompt_tokens_seconds"), 2),
+            "t": now,
+            "decode_tps": round(decode_tps, 2),
+            "prefill_tps": round(prefill_tps, 2),
             "draft_n": int(draft),
             "draft_accepted": int(accepted),
             "verif_steps": int(steps),
@@ -181,7 +231,9 @@ class StatsCollector:
             "n_tokens_max": int(g("n_tokens_max")),
             "slots": slot_list,
             "vram": {
+                "engine_mib": engine_mib,
                 "dedicated_mib": round(self.gpu.dedicated_mib, 0),
+                "adapter_dedicated_mib": round(self.gpu.dedicated_mib, 0),
                 "shared_mib": round(self.gpu.shared_mib, 0),
                 "budget_mib": self.plan.get("budget_mib", 0),
                 "free_gib": self.plan.get("gpu", {}).get("free_mib", 0) / 1024,

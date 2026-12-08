@@ -1,8 +1,7 @@
 # Performance
 
-All numbers below were measured on the machine in [`DESIGN.md`](DESIGN.md):
-Intel Arc B580 12 GB, Ryzen 5 5600, 16 GiB DDR4, Windows 11, Intel driver
-32.0.101.9175, llama.cpp 0.9.0 Vulkan build.
+Measured on: Intel Arc B580 12 GB, Ryzen 5 5600, 16 GiB DDR4, Windows 11, Intel
+driver 32.0.101.9175, llama.cpp 0.9.0 Vulkan build.
 
 ## 1. Headline
 
@@ -10,100 +9,120 @@ Intel Arc B580 12 GB, Ryzen 5 5600, 16 GiB DDR4, Windows 11, Intel driver
 | --- | ---: | ---: | ---: |
 | source Q4_K_M, 14 MoE layers on CPU | 146.3 | 19.8 | 1.0x |
 | **speed pack, all resident** | **1,859.4** | **93.8** | **4.7x** |
-| **speed pack + MTP** | — | **127.6** | **6.4x** |
+| **speed pack + 2-draft MTP** | — | **104.7** | **5.3x** |
 
-- `pp512`: prompt processing, 512 tokens.
-- `decode`: `llama-bench` tg128 (first row tg32).
-- MTP row: `llama-server`, 38-token chat prompt, 160 generated tokens,
-  `draft-mtp`, `n_max=4`, greedy. It includes the first-token prefill, so the
-  steady decode rate is slightly higher.
+- `pp512`: prompt processing, 512 tokens (`llama-bench`).
+- decode: `llama-bench` tg128.
+- MTP: `llama-server`, 34-token prompt, 160 generated tokens, `draft-mtp`,
+  `n_max=2`, temperature 0, `reasoning_effort: none`. 83 accepted / 150 drafted
+  (55.3%).
+- The 4-draft window measured 89.7 t/s on the same prompt (93/263 accepted,
+  35.4%). This is why the default is 2.
+- The 8.34 GiB `tight` pack measured 93.9 t/s plain / 105.8 MTP when the desktop
+  was lean; with the dashboard/desktop UI active it spills. The 8.01 GiB pack is
+  the robust default.
 
-## 2. The spill cliff
-
-```
-weights (GiB)   decode (tok/s)
- 8.01            93.8     all resident
- 9.45            23.6     partial spill
-10.00            13.9     spill
-10.18            13.8     spill
-12.36             8.5     heavy spill
-15.63*           19.8     *14 MoE layers deliberately on CPU
-```
-
-GPU adapter memory sampled during the 10.18 GiB run:
+## 2. The residency cliff
 
 ```
-peak dedicated  9,830 MiB
-peak shared     2,017 MiB
+weights (GiB)   decode (tok/s)   verdict
+ 8.01            93.8            all resident (speed)
+ 8.34            93.9            resident only with a lean desktop (tight)
+ 8.42            91.1            resident, but Q3_K attention/emb destroyed quality
+ 8.54            24.6            spills
+ 8.67            23.8            spills
+ 9.00            24.2            fits, but IQ2_XXS kernels are slow
+ 9.45            23.6            partial spill
+10.00            13.9            spill
+12.36             8.5            heavy spill
+15.63*           19.8            *14 MoE layers deliberately on CPU
 ```
 
-The driver's dedicated budget on this machine is approximately 9.6 GiB for a
-single process (with the desktop running).  The planner reserves 1.5 GiB and
-refuses configurations above `free - 1536`.
+The threshold is not the nominal 12 GB.  With the desktop and a browser running,
+the B580 gives a single Vulkan process roughly **8.0–8.4 GiB of dedicated
+memory** before the driver backs allocations with shared system memory.  Free
+VRAM as reported by Vulkan (11.4 GiB) is not the usable budget.
 
-## 3. Prefill
+Sample of the 8.67 GiB mix10 run:
 
-Prefill is not the bottleneck once the pack is resident.  The speed pack reads
-512 tokens at 1,859 tok/s.  The first request after model load is slower because
-the Vulkan shaders compile; the server log shows the warm-up.  The dashboard
-reports steady-state throughput from the engine's Prometheus gauges, not the
-first request.
+```
+peak dedicated  9,299 MiB   (includes desktop)
+peak shared     1,036 MiB
+```
 
-For long prompts, llama.cpp chunks the prefill by the physical ubatch.  We use
-`-ub 256` or `-ub 512` depending on the pack:
-- 8.0 GiB pack: `-ub 512` leaves ~2.9 GiB headroom.
-- 8.7 GiB packs: `-ub 256` leaves ~0.9 GiB headroom and avoids spill.
-- Never raise `-ub` to make prefill faster without re-checking residency; the
-  scratch buffer can push the allocation into shared memory.
+`arc/plan.py` reserves **2.5 GiB** for the desktop, driver and shader/compute
+buffers.  That reserve is calibrated to this machine: the 8.01 GiB speed pack
+plus MTP fits; the 8.34 GiB pack does not when the dashboard/desktop is using
+GPU, and the 8.67 GiB pack definitely does not.
+
+## 3. Quality
+
+Perplexity on [`ppl.txt`](ppl.txt), 1,024-token context, 2 chunks, q8_0 KV:
+
+| Pack | Expert gate/up | Expert down | Size | PPL |
+| --- | --- | --- | ---: | ---: |
+| source Q4_K_M | Q4_K | Q8_0/Q5_1 | 15.63 GiB | 20.98 |
+| quality | Q2_K | Q4_0 all 30 | 10.00 GiB | **19.46** |
+| tight | Q2_K | Q4_0 5 / Q2_0 25 | 8.34 GiB | 37.82 |
+| mix10 | Q2_K | Q4_0 10 / Q2_0 20 | 8.67 GiB | 29.85 |
+| mix10a3 | Q2_K | Q4_0 10 / Q2_0 20, Q3_K attn/shared | 8.42 GiB | 42.43 |
+| mix10q3 | Q2_K | Q4_0 10 / Q2_0 20, Q3_K attn/emb | 8.33 GiB | 46.54 |
+| q3lite | Q3_K | Q2_0 all 30 | 9.45 GiB | 38.37 |
+| **speed** | **Q2_K** | **Q2_0 all 30** | **8.01 GiB** | **39.55** |
+
+The lesson: **the expert down projection dominates quality**.  Q2_0 down costs
+~1.8x PPL no matter how good the gate/up is.  Q4_0 down matches the source even
+with Q2_K gate/up.  The 5-layer tight mix is a small improvement over pure
+Q2_0; the 10-layer mix is much better but 0.33 GiB too large.  Q3_K on
+attention/embedding is not a viable way to buy the last 0.3 GiB.
 
 ## 4. MTP
 
-The MTP drafter is the model's own 4-layer `gemma4-assistant` head.  It is
-loaded with `--spec-type draft-mtp --spec-draft-n-max 4`.
+| Pack | Window | Drafted | Accepted | Accept rate | Decode |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| speed | off | — | — | — | 93.8 |
+| speed | 2 | 150 | 83 | 55.3% | **104.7** |
+| speed | 4 | 263 | 93 | 35.4% | 89.7 |
+| tight | 2 | 146 | 85 | 58.2% | 105.8 |
 
-| Metric | Value |
-| --- | ---: |
-| draft tokens offered | 183 |
-| accepted | 113 |
-| acceptance rate | 61.7% |
-| verification rounds | 59 |
-| mean accepted length | 2.83 tokens |
-| decode with MTP | 127.6 tok/s |
-| decode without MTP | 93.8 tok/s |
+The per-position acceptance is in `/metrics`:
 
-The per-position acceptance is exposed as
-`llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="i"}` and shown
-in the dashboard.  A fixed window of 4 is not necessarily optimal on this model;
-the roadmap is to port basalt's `DraftPolicy` cost model and choose the window
-per round.
-
-## 5. Quality
-
-Quality is a separate axis from speed.  The 8.0 GiB speed pack uses Q2_0 for the
-expert down projection, which is visibly lossy on some prompts.  The IQ packs
-are built with an importance matrix and should be preferred when quality
-matters.  Measure with:
-
-```powershell
-python -m arc ppl --model <pack> --text docs/ppl.txt --ctx 2048 --chunks 4
+```
+llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"}
+llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="1"}
+...
 ```
 
-The repository records the measured PPL for every pack in `bench/results/`.
-Do not compare packs built with different calibration text.
+A 2-draft window stays where the acceptance is high.  The roadmap item is an
+adaptive window (basalt's cost model) instead of a fixed default.
+
+## 5. Prefill
+
+The speed pack reads 512 tokens at **1,859 tok/s**.  The first request after
+model load includes Vulkan shader compilation and is slower; the dashboard uses
+the engine's steady-state Prometheus gauges.
+
+Prefill scratch grows with `-ub`.  The speed pack is tested at `-ub 128/256`; at
+`-ub 512` with MTP and 4K-8K context the planner may autotune down to stay
+resident.  Raising `-ub` without re-planning is the fastest way to reintroduce
+the spill.
 
 ## 6. Reproduce
 
 ```powershell
-# residency sweep
+# residency / speed
 python -m arc bench --model <pack> --pp 512 --tg 128 --reps 3
 
-# raw llama-bench invocation used above
+# raw invocation
 llama-bench -m <pack> -ngl 99 -ncmoe 0 -p 512 -n 128 -r 1 -fa 1 -ub 256 -t 6 -ctk q8_0 -ctv q8_0
 
-# MTP server measurement
-python -m arc serve --model <pack> --mtp <mtp> --ctx 4096 --ubatch 256 --n-max 4
-curl http://127.0.0.1:8080/v1/chat/completions ...
+# MTP server
+python -m arc serve --model <pack> --mtp <mtp> --ctx 2048 --ubatch 128 --n-max 2
+curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json" `
+  -d '{"messages":[{"role":"user","content":"..."}],"max_tokens":160,"stream":false}'
+
+# quality
+python -m arc ppl --model <pack> --text docs/ppl.txt --ctx 1024 --chunks 2
 ```
 
-`bench/results/` contains the raw JSON for each run, including the GPU name and
-the exact command line.
+Raw JSON lives in `bench/results/`.
