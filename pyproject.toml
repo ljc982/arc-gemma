@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arc-gemma"
+version = "0.1.0"
+description = "Gemma 4 26B-A4B on Intel Arc: model-specific packs, residency planning and MTP"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "arc-gemma contributors" }]
+keywords = ["gemma", "intel-arc", "vulkan", "llama.cpp", "moe", "mtp"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: Microsoft :: Windows",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
+
+[project.scripts]
+arc-gemma = "arc.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["arc*"]
+
+[tool.setuptools.package-data]
+arc = ["../web/*"]

@@ -1,0 +1,20 @@
+# Model artifacts are never committed.  They are 8-17 GiB and GitHub rejects
+# files over 100 MiB anyway.  Put packs in models/ locally, or set ARC_MODELS_DIR.
+models/
+*.gguf
+*.gguf.*
+*.arc.json
+*.quantize.log
+*.imatrix
+calibration/*.txt
+logs/
+runtime/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+dist/
+build/
+*.egg-info/
+.DS_Store
+Thumbs.db

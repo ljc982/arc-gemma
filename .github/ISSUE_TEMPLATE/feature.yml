@@ -1,0 +1,25 @@
+name: Feature request
+description: Propose a scoped change for Gemma 4 26B-A4B on Arc
+title: "[feat] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is slow, wrong or missing? Include measurements if possible.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [packer, planner, engine, MTP, dashboard, docs, benchmark]
+    validations:
+      required: true

@@ -1,0 +1,48 @@
+{
+  "name": "b580-gemma4-26b-a4b",
+  "target": {
+    "gpu": "Intel Arc B580",
+    "vram_mib": 12190,
+    "reserve_mib": 1536
+  },
+  "model": {
+    "source_glob": "Gemma4-26B-A4B-QAT-Uncensored-HauhauCS-Balanced-Q4_K_M.gguf",
+    "mtp_glob": "mtp-gemma-4-26B-A4B-it.gguf",
+    "arch": "gemma4",
+    "layers": 30,
+    "experts": 128,
+    "experts_used": 8
+  },
+  "serve": {
+    "ctx": 8192,
+    "ubatch": 512,
+    "kv": "q8_0",
+    "n_max": 4,
+    "threads": 6,
+    "parallel": 1,
+    "dashboard_port": 8080,
+    "engine_port": 8099
+  },
+  "packs": {
+    "speed": {
+      "gate_up": "q2_K",
+      "down": "q2_0",
+      "embedding": "q4_K",
+      "expect_gib": 8.0
+    },
+    "iq2": {
+      "gate_up": "iq2_xxs",
+      "down": "q4_0",
+      "embedding": "q4_K",
+      "expect_gib": 8.7,
+      "requires_imatrix": true
+    },
+    "iq3": {
+      "gate_up": "iq3_xxs",
+      "down": "q2_0",
+      "embedding": "q4_K",
+      "expect_gib": 8.7,
+      "requires_imatrix": true
+    }
+  }
+}

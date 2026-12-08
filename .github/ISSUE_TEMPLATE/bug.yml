@@ -1,0 +1,43 @@
+name: Bug report
+description: Something is wrong with arc-gemma
+title: "[bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please include the output of `python -m arc doctor --json` and the
+        pack profile/size.  Do **not** attach model files.
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      placeholder: "Arc B580, 32.0.101.9175"
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: llama.cpp build / commit
+    validations:
+      required: true
+  - type: dropdown
+    id: profile
+    attributes:
+      label: Pack profile
+      options: [speed, iq2, iq3, q3, balanced, reference, other]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the dashboard numbers (decode/prefill, dedicated/shared MiB) if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Engine log tail, no model files.
+      render: text

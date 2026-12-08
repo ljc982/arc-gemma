@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>arc-gemma · Gemma 4 26B-A4B on Intel Arc</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="rail">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><path d="M4 26 16 5l12 21h-6.4L16 15.4 10.4 26Z"/><path d="M9.2 22h13.6" stroke-width="2.4"/></svg>
+      </div>
+      <div class="brand-type"><b>arc</b><span>gemma</span></div>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="overview"><span class="ico">◫</span>Overview</button>
+      <button class="nav-item" data-view="chat"><span class="ico">▷</span>Chat</button>
+      <button class="nav-item" data-view="xray"><span class="ico">⌗</span>X-Ray</button>
+      <button class="nav-item" data-view="requests"><span class="ico">≡</span>Requests</button>
+    </nav>
+    <div class="rail-bottom">
+      <div class="engine-pill" id="engine-pill"><i></i><span id="engine-text">connecting</span></div>
+      <div class="rail-meta">
+        <div><span>GPU</span><b id="gpu-name">—</b></div>
+        <div><span>Pack</span><b id="pack-name">—</b></div>
+        <div><span>API</span><b id="api-link">:8080</b></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumbs"><span>arc-gemma</span><i>/</i><b id="view-title">overview</b></div>
+      <div class="top-actions">
+        <div class="status-chip" id="residency-chip"><i></i><span>checking residency</span></div>
+        <div class="clock" id="clock">--:--:--</div>
+      </div>
+    </header>
+
+    <!-- OVERVIEW -->
+    <section class="view active" id="view-overview">
+      <div class="kpis">
+        <article class="kpi hero">
+          <div class="kpi-top"><span>DECODE</span><span class="tiny" id="decode-total">0 tokens</span></div>
+          <div class="kpi-value"><strong id="decode">0.0</strong><em>tok/s</em></div>
+          <canvas class="spark" id="spark-decode" height="44"></canvas>
+          <div class="kpi-foot"><span class="dot green"></span><span id="decode-note">live engine throughput</span></div>
+        </article>
+        <article class="kpi">
+          <div class="kpi-top"><span>PREFILL</span><span class="tiny" id="prefill-total">0 tokens</span></div>
+          <div class="kpi-value"><strong id="prefill">0</strong><em>tok/s</em></div>
+          <canvas class="spark" id="spark-prefill" height="44"></canvas>
+          <div class="kpi-foot"><span class="dot cyan"></span><span>prompt read speed</span></div>
+        </article>
+        <article class="kpi">
+          <div class="kpi-top"><span>DRAFT ACCEPT</span><span class="tiny" id="draft-ratio">0 / 0</span></div>
+          <div class="kpi-value"><strong id="accept">0</strong><em>%</em></div>
+          <div class="meter"><i id="accept-meter"></i></div>
+          <div class="kpi-foot"><span class="dot lime"></span><span>MTP drafter · 4 heads</span></div>
+        </article>
+        <article class="kpi">
+          <div class="kpi-top"><span>ACCEPT LENGTH</span><span class="tiny">per verify</span></div>
+          <div class="kpi-value"><strong id="acc-len">1.00</strong><em>tokens</em></div>
+          <div class="chips" id="pos-chips"></div>
+          <div class="kpi-foot"><span class="dot amber"></span><span>positional acceptance</span></div>
+        </article>
+      </div>
+
+      <div class="grid-main">
+        <article class="panel chart-panel">
+          <header class="panel-head">
+            <div><h2>Throughput</h2><p>decode and prefill, last 3 minutes</p></div>
+            <div class="legend"><span class="lg green">decode</span><span class="lg cyan">prefill</span></div>
+          </header>
+          <div class="chart-wrap"><canvas id="chart"></canvas></div>
+          <div class="chart-axis"><span id="chart-left">0</span><span id="chart-right">0</span></div>
+        </article>
+
+        <article class="panel vram-panel">
+          <header class="panel-head">
+            <div><h2>VRAM residency</h2><p>dedicated budget vs pack</p></div>
+            <span class="badge" id="verdict-badge">—</span>
+          </header>
+          <div class="vram-big"><strong id="vram-used">0</strong><span>MiB dedicated</span></div>
+          <div class="vram-bar"><i id="vram-fill"></i><b id="vram-shared"></b></div>
+          <div class="vram-legend"><span><i class="sw green"></i>weights + KV</span><span><i class="sw grey"></i>headroom</span><span><i class="sw red"></i>shared spill</span></div>
+          <div class="stat-rows">
+            <div><span>Model</span><b id="vram-model">—</b></div>
+            <div><span>KV cache</span><b id="vram-kv">—</b></div>
+            <div><span>Scratch</span><b id="vram-scratch">—</b></div>
+            <div><span>MTP drafter</span><b id="vram-mtp">—</b></div>
+            <div><span>Headroom</span><b id="vram-headroom">—</b></div>
+          </div>
+          <div class="guard" id="guard"><i></i><div><b>Spill guard</b><span id="guard-text">checking pack against the B580 dedicated budget…</span></div></div>
+        </article>
+      </div>
+
+      <div class="grid-2">
+        <article class="panel">
+          <header class="panel-head"><div><h2>Slots</h2><p>continuous batching</p></div><span class="tiny" id="slots-count">0</span></header>
+          <div class="slots" id="slots"><div class="empty">no slots yet</div></div>
+        </article>
+        <article class="panel">
+          <header class="panel-head"><div><h2>Speculative decode</h2><p>MTP chain, per position</p></div><span class="tiny" id="spec-steps">0 rounds</span></header>
+          <div class="spec-bars" id="spec-bars"></div>
+          <div class="spec-stats">
+            <div><span>Draft tokens</span><b id="spec-draft">0</b></div>
+            <div><span>Accepted</span><b id="spec-accepted">0</b></div>
+            <div><span>Mean length</span><b id="spec-mean">1.00</b></div>
+          </div>
+        </article>
+      </div>
+
+      <article class="panel">
+        <header class="panel-head"><div><h2>Recent requests</h2><p>this dashboard session</p></div><span class="tiny"><a href="#" data-view-link="requests">all →</a></span></header>
+        <div class="table-wrap"><table class="req-table" id="req-table"><thead><tr><th>time</th><th>prompt</th><th>prefill</th><th>decode</th><th>drafts</th><th>wall</th></tr></thead><tbody><tr><td colspan="6" class="empty">no requests yet</td></tr></tbody></table></div>
+      </article>
+    </section>
+
+    <!-- CHAT -->
+    <section class="view" id="view-chat">
+      <div class="chat-layout">
+        <article class="panel chat-panel">
+          <header class="panel-head">
+            <div><h2>Chat</h2><p>streaming from the local engine</p></div>
+            <div class="chat-controls">
+              <label class="toggle"><input type="checkbox" id="thinking" checked><span></span>thinking</label>
+              <button class="ghost" id="clear-chat">clear</button>
+            </div>
+          </header>
+          <div class="messages" id="messages">
+            <div class="welcome">
+              <div class="welcome-mark">A</div>
+              <h3>Gemma 4 · 26B-A4B</h3>
+              <p>Fully resident on the Arc B580. Ask anything; the reply streams token by token, and the right panel shows what the engine is doing.</p>
+              <div class="suggest" id="suggest">
+                <button>Explain MoE inference in three short paragraphs.</button>
+                <button>Write a fast Vulkan compute kernel for a Q4 GEMV.</button>
+                <button>Draft a release note for arc-gemma 0.1.</button>
+              </div>
+            </div>
+          </div>
+          <form class="composer" id="composer">
+            <textarea id="prompt" rows="1" placeholder="Message Gemma 4…"></textarea>
+            <button type="submit" id="send" aria-label="send">↑</button>
+          </form>
+        </article>
+        <aside class="panel chat-side">
+          <header class="panel-head"><div><h2>Request</h2><p>live counters</p></div></header>
+          <div class="side-stat"><span>TTFT</span><b id="side-ttft">—</b></div>
+          <div class="side-stat"><span>Prefill</span><b id="side-prefill">—</b></div>
+          <div class="side-stat"><span>Decode</span><b id="side-decode">—</b></div>
+          <div class="side-stat"><span>Draft accept</span><b id="side-accept">—</b></div>
+          <div class="side-stat"><span>Context</span><b id="side-context">—</b></div>
+          <div class="side-note">MTP drafting is on. The target model verifies the whole draft window in one batched forward, so accepted tokens are free.</div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- X-RAY -->
+    <section class="view" id="view-xray">
+      <article class="panel xray-head">
+        <header class="panel-head">
+          <div><h2>Expert residency map</h2><p>30 layers × 128 routed experts · top-8 per token</p></div>
+          <span class="badge" id="xray-badge">—</span>
+        </header>
+        <div class="xray-stats">
+          <div><span>Routed experts</span><b id="xray-total">3,840</b></div>
+          <div><span>Active / token</span><b id="xray-active">8</b></div>
+          <div><span>Resident</span><b id="xray-resident">100%</b></div>
+          <div><span>PCIe expert reads</span><b id="xray-pcie">0</b></div>
+        </div>
+      </article>
+      <article class="panel">
+        <div class="xray-grid-wrap"><div class="xray-grid" id="xray-grid"></div></div>
+        <div class="xray-legend"><span><i class="sw green"></i>resident in VRAM</span><span><i class="sw amber"></i>partial / spill risk</span><span><i class="sw dim"></i>layer marker</span></div>
+      </article>
+      <article class="panel">
+        <header class="panel-head"><div><h2>Pack composition</h2><p>bytes by tensor family</p></div></header>
+        <div class="comp-bars" id="comp-bars"></div>
+      </article>
+    </section>
+
+    <!-- REQUESTS -->
+    <section class="view" id="view-requests">
+      <article class="panel">
+        <header class="panel-head"><div><h2>Requests</h2><p>measured by the engine, not estimated</p></div><span class="tiny" id="req-count">0</span></header>
+        <div class="table-wrap"><table class="req-table large" id="req-table-full"><thead><tr><th>time</th><th>kind</th><th>prompt</th><th>prefill</th><th>decode</th><th>draft</th><th>accept</th><th>wall</th></tr></thead><tbody><tr><td colspan="8" class="empty">no requests yet</td></tr></tbody></table></div>
+      </article>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
